@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Volumen">
+<title>Volumen-Trader</title>
+<meta name="claude:search" content="Web-App fürs iPhone, die ungewöhnliche Handelsvolumen an Kryptomärkten erkennt und darauf mit simulierten Käufen und Verkäufen reagiert. Papierhandel mit Risikogrenzen, Signal-Log, Kapitalkurve und Backtest. Ähnlich einem Trading-Bot oder Volumen-Scanner.">
+<style>
+/* VOICE: nüchternes Handelsjournal, Zahlen zuerst
+   IDEA: ein Orderbuch-Zettel: Kontostand gross, darunter die Märkte als Liste mit Volumen-Balken
+   PICTURE: Kapitalkurve plus Volumen-Balken je Markt (Faktor gegenüber Median)
+   COLOUR and TYPE: Eis #dff1f7, Tinte #06222e, Pink #ff2e7e für Verluste, Grün #0a7d5a für Gewinne; Systemschrift
+   LAYOUT: eine Spalte, Kopf mit Kontostand, Märkte, Positionen, Log, Einstellungen, Backtest */
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--ink:light-dark(#06222e,#e4f3f8);--card:light-dark(#fff,#0c3242);--mute:light-dark(#4b6772,#9bb8c3);--line:light-dark(#c4dde6,#1c4a5c);--up:light-dark(#0a7d5a,#3fd3a0);--dn:#ff2e7e;--acc:#ff2e7e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;overflow-x:clip;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+main{max-width:760px;margin:0 auto;padding:16px}
+h1{font-size:15px;font-weight:600;margin:0;color:var(--mute)}
+h2{font-size:19px;margin:28px 0 10px}
+.big{font-size:clamp(34px,10vw,48px);font-weight:700;line-height:1.05;font-variant-numeric:tabular-nums}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.sp{justify-content:space-between}
+.card{background:var(--card);border-radius:14px;padding:14px;border:1px solid var(--line)}
+.mute{color:var(--mute);font-size:14px}
+.up{color:var(--up)}.dn{color:var(--dn)}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+button{font:inherit;font-size:16px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.pill{font-size:13px;padding:3px 10px;border-radius:99px;background:var(--line)}
+.pill.on{background:var(--up);color:#fff}
+.fig{position:relative;height:150px;margin-top:10px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.mk{display:grid;grid-template-columns:minmax(0,5.5em) minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+.mk:last-child{border:0}
+.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;position:relative}
+.bar i{display:block;height:100%;background:var(--mute)}
+.bar i.hot{background:var(--acc)}
+.bar b{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--ink)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:7px 4px;border-bottom:1px solid var(--line);text-align:left}
+th{font-weight:600;color:var(--mute);font-size:13px}
+.log{max-height:260px;overflow:auto;font-size:13px}
+.log div{padding:4px 0;border-bottom:1px solid var(--line)}
+label.f{display:grid;grid-template-columns:minmax(0,1fr) 7.5em;gap:10px;align-items:center;padding:6px 0;font-size:15px}
+input,select{font:inherit;font-size:16px;min-height:44px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%}
+.warn{border-left:4px solid var(--acc);padding:10px 12px;background:var(--card);border-radius:8px;font-size:14px}
+details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
+.scroll{overflow-x:auto}
+@media(max-width:600px){table{font-size:13px}}
+@media(prefers-reduced-motion:no-preference){.bar i{transition:width .4s}}
+</style>
+</head>
+<body>
+<main>
+<div class="row sp"><h1>Volumen-Trader · Papierhandel</h1><span id="st" class="pill">gestoppt</span></div>
+<div class="card" style="margin-top:10px">
+  <div class="mute">Kontowert (virtuell, USD)</div>
+  <div class="big num" id="eq" style="text-align:left">10’000.00</div>
+  <div class="row mute" id="sub"></div>
+  <div class="fig"><svg id="chart" aria-label="Kapitalkurve"></svg></div>
+  <div class="row" style="margin-top:10px">
+    <button class="pri" id="go">Start</button>
+    <button id="wake">Bildschirm wach halten</button>
+  </div>
+  <div class="mute" id="info" style="margin-top:8px"></div>
+</div>
+
+<h2>Märkte</h2>
+<div class="card" id="mk"><div class="mute">Noch keine Daten. Start drücken.</div></div>
+<p class="mute">Balken: Volumen der letzten abgeschlossenen Kerze im Verhältnis zum Median der 50 Kerzen davor. Strich = Auslöse-Schwelle.</p>
+
+<h2>Offene Positionen</h2>
+<div class="card scroll" id="pos"></div>
+
+<h2>Abgeschlossene Trades</h2>
+<div class="card scroll" id="tr"></div>
+
+<h2>Protokoll</h2>
+<div class="card log" id="log"></div>
+
+<h2>Regeln und Risikogrenzen</h2>
+<div class="card" id="cfg"></div>
+
+<h2>Backtest</h2>
+<div class="card">
+  <p class="mute" style="margin-top:0">Spielt die aktuellen Regeln auf den letzten 1000 Kerzen jedes Marktes durch. Vergangene Ergebnisse sagen nichts Sicheres über die Zukunft.</p>
+  <button id="bt">Backtest starten</button>
+  <div id="btr" style="margin-top:10px"></div>
+</div>
+
+<h2>Broker und Echtgeld</h2>
+<div class="warn">
+  Echtgeld ist <b>nicht aktiv</b>. Plus500 bietet keine Handels-Schnittstelle (API) für Privatkunden, und eine iPhone-App kann nicht auf das Guthaben einer anderen App zugreifen. Für echten automatischen Handel braucht es einen Broker mit offizieller API (z.B. Interactive Brokers, Saxo, Alpaca) und einen kleinen Server, der rund um die Uhr läuft. Diese Version handelt nur mit virtuellem Geld.
+</div>
+
+<details class="card" style="margin-top:16px"><summary>Konto zurücksetzen</summary>
+  <div class="row"><button id="reset">Papierkonto auf Startkapital zurücksetzen</button><span class="mute" id="rmsg"></span></div>
+</details>
+<p class="mute">Marktdaten: öffentliche Binance-Kursdaten. Kein Anlagerat. Verluste sind möglich.</p>
+</main>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=(n,d=2)=>Number(n).toLocaleString('de-CH',{minimumFractionDigits:d,maximumFractionDigits:d});
+const KEY='vt_state_v1';
+const DEF={symbols:'BTCUSDT,ETHUSDT,SOLUSDT,XRPUSDT,BNBUSDT,DOGEUSDT',interval:'5m',factor:3,minMove:0.4,posPct:10,maxPos:3,stop:1.5,take:3,trail:1.2,maxHoldH:6,dayLoss:3,fee:0.1,start:10000,pollS:30};
+const FIELDS=[['symbols','Märkte (kommagetrennt)','text'],['interval','Kerzen-Intervall','sel'],['factor','Volumen-Faktor (x Median)'],['minMove','Mindest-Kursbewegung der Kerze %'],['posPct','Positionsgrösse % vom Konto'],['maxPos','Max. offene Positionen'],['stop','Stop-Loss %'],['take','Take-Profit %'],['trail','Trailing-Stop %'],['maxHoldH','Max. Haltedauer Stunden'],['dayLoss','Tages-Verlustlimit %'],['fee','Gebühr je Seite %'],['start','Startkapital (USD)']];
+const HOSTS=['https://data-api.binance.vision','https://api.binance.com'];
+let S=load();
+function fresh(cfg){return {cfg,cash:cfg.start,pos:{},trades:[],log:[],eq:[[Date.now(),cfg.start]],day:{d:today(),eq:cfg.start,locked:false},seen:{}}}
+function load(){try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.cfg){s.cfg={...DEF,...s.cfg};return s}}catch(e){}return fresh({...DEF})}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function today(){const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()}
+function syms(){return S.cfg.symbols.split(',').map(s=>s.trim().toUpperCase()).filter(Boolean)}
+function log(msg,cls=''){S.log.unshift({t:Date.now(),m:msg,c:cls});S.log=S.log.slice(0,300)}
+
+async function klines(sym,interval,limit){
+  let err;
+  for(const h of HOSTS){
+    try{const r=await fetch(`${h}/api/v3/klines?symbol=${encodeURIComponent(sym)}&interval=${interval}&limit=${limit}`);
+      if(!r.ok)throw new Error('HTTP '+r.status);
+      const a=await r.json();
+      return a.map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],qv:+k[7],ct:k[6]}));
+    }catch(e){err=e}
+  }
+  throw err;
+}
+const median=a=>{const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
+// Signal auf abgeschlossener Kerze i, Basis = 50 Kerzen davor
+function signalAt(k,i,c){
+  if(i<51)return null;
+  const base=median(k.slice(i-50,i).map(x=>x.qv))||1e-9;
+  const ratio=k[i].qv/base, move=(k[i].c-k[i].o)/k[i].o*100;
+  let sig=null;
+  if(ratio>=c.factor&&move>=c.minMove)sig='buy';
+  else if(ratio>=c.factor&&move<=-c.minMove)sig='sell';
+  return {ratio,move,sig,t:k[i].t};
+}
+// Ausstiegsprüfung für eine Position bei Preis p (hi/lo für Kerzen im Backtest)
+function exitCheck(p,pos,c,now,hi=p,lo=p){
+  pos.peak=Math.max(pos.peak,hi);
+  if(lo<=pos.entry*(1-c.stop/100))return ['Stop-Loss',pos.entry*(1-c.stop/100)];
+  if(hi>=pos.entry*(1+c.take/100))return ['Take-Profit',pos.entry*(1+c.take/100)];
+  const tr=pos.peak*(1-c.trail/100);
+  if(pos.peak>pos.entry*(1+c.trail/100)&&lo<=tr)return ['Trailing-Stop',tr];
+  if(now-pos.time>=c.maxHoldH*3600e3)return ['Zeitlimit',p];
+  return null;
+}
+function equity(prices){let e=S.cash;for(const [s,p] of Object.entries(S.pos))e+=p.qty*(prices[s]??p.last??p.entry);return e}
+function openPos(sym,price,why){
+  const c=S.cfg,eq=equity(LAST);
+  const amt=Math.min(eq*c.posPct/100,S.cash);
+  if(amt<10){log(`${sym}: Kaufsignal, aber zu wenig Cash`);return}
+  const fee=amt*c.fee/100,qty=(amt-fee)/price;
+  S.cash-=amt;S.pos[sym]={qty,entry:price,cost:amt,time:Date.now(),peak:price,last:price};
+  log(`KAUF ${sym} ${fmt(qty,6)} @ ${fmt(price,4)} (${why})`,'up');
+}
+function closePos(sym,price,why){
+  const p=S.pos[sym];if(!p)return;
+  const gross=p.qty*price,fee=gross*S.cfg.fee/100,net=gross-fee,pnl=net-p.cost;
+  S.cash+=net;delete S.pos[sym];
+  S.trades.unshift({sym,entry:p.entry,exit:price,pnl,pct:pnl/p.cost*100,why,t0:p.time,t1:Date.now()});
+  S.trades=S.trades.slice(0,200);
+  log(`VERKAUF ${sym} @ ${fmt(price,4)} (${why}) Ergebnis ${pnl>=0?'+':''}${fmt(pnl)}`,pnl>=0?'up':'dn');
+}
+let LAST={},MK={},timer=null,busy=false;
+async function tick(){
+  if(busy)return;busy=true;
+  const c=S.cfg,now=Date.now();
+  if(S.day.d!==today()){S.day={d:today(),eq:equity(LAST),locked:false};log('Neuer Handelstag, Verlustlimit zurückgesetzt')}
+  let errs=0;
+  for(const sym of syms()){
+    try{
+      const k=await klines(sym,c.interval,60);
+      const price=k[k.length-1].c;LAST[sym]=price;
+      const s=signalAt(k,k.length-2,c);MK[sym]={price,...(s||{})};
+      const p=S.pos[sym];
+      if(p){p.last=price;const x=exitCheck(price,p,c,now);if(x)closePos(sym,price,x[0])}
+      if(s&&s.sig&&S.seen[sym]!==s.t){
+        S.seen[sym]=s.t;
+        log(`${sym}: Volumen ${fmt(s.ratio,1)}x, Kerze ${s.move>=0?'+':''}${fmt(s.move)}% → ${s.sig==='buy'?'Kaufsignal':'Verkaufssignal'}`);
+        if(s.sig==='buy'&&!S.pos[sym]&&!S.day.locked&&Object.keys(S.pos).length<c.maxPos)openPos(sym,price,`Volumen ${fmt(s.ratio,1)}x`);
+        else if(s.sig==='sell'&&S.pos[sym])closePos(sym,price,'Verkaufsdruck mit hohem Volumen');
+      }
+    }catch(e){errs++;MK[sym]={err:String(e.message||e)}}
+  }
+  const eq=equity(LAST);
+  if(!S.day.locked&&eq<S.day.eq*(1-c.dayLoss/100)){
+    S.day.locked=true;for(const s of Object.keys(S.pos))closePos(s,LAST[s],'Tages-Verlustlimit');
+    log(`Tages-Verlustlimit erreicht. Keine neuen Käufe bis morgen.`,'dn');
+  }
+  S.eq.push([now,equity(LAST)]);if(S.eq.length>2000)S.eq=S.eq.filter((_,i)=>i%2===0);
+  $('info').textContent=errs?`${errs} Markt/Märkte nicht erreichbar. Nächster Versuch in ${c.pollS}s.`:`Letzte Prüfung ${new Date().toLocaleTimeString('de-CH')}`;
+  save();render();busy=false;
+}
+function start(){if(timer)return;timer=setInterval(tick,S.cfg.pollS*1000);tick();log('Bot gestartet');render()}
+function stop(){clearInterval(timer);timer=null;log('Bot gestoppt');save();render()}
+
+function drawChart(){
+  const s=$('chart'),W=s.clientWidth,H=s.clientHeight,pts=S.eq;
+  if(pts.length<2||!W){s.innerHTML=`<text x="0" y="20" fill="currentColor" opacity=".6" font-size="13">Kurve erscheint nach dem Start</text>`;return}
+  const vs=pts.map(p=>p[1]),mn=Math.min(...vs,S.cfg.start),mx=Math.max(...vs,S.cfg.start),r=(mx-mn)||1;
+  const t0=pts[0][0],t1=pts[pts.length-1][0],tr=(t1-t0)||1;
+  const X=t=>(t-t0)/tr*(W-4)+2,Y=v=>H-6-(v-mn)/r*(H-24);
+  const d=pts.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+','+Y(p[1]).toFixed(1)).join('');
+  const up=vs[vs.length-1]>=S.cfg.start;
+  s.innerHTML=`<line x1="0" x2="${W}" y1="${Y(S.cfg.start)}" y2="${Y(S.cfg.start)}" stroke="currentColor" opacity=".25" stroke-dasharray="4 4"/><path d="${d}" fill="none" stroke="${up?'var(--up)':'var(--dn)'}" stroke-width="2.5" stroke-linejoin="round"/><text x="4" y="12" font-size="12" fill="currentColor" opacity=".6">max ${fmt(mx,0)}</text>`;
+}
+const chartRO=new ResizeObserver(drawChart);chartRO.observe($('chart'));
+
+function render(){
+  const c=S.cfg,eq=equity(LAST),pl=eq-c.start,dayPl=eq-S.day.eq;
+  $('eq').textContent=fmt(eq);
+  $('sub').innerHTML=`<span class="${pl>=0?'up':'dn'}">Gesamt ${pl>=0?'+':''}${fmt(pl)} (${fmt(pl/c.start*100)}%)</span><span>Heute ${dayPl>=0?'+':''}${fmt(dayPl)}</span><span>Cash ${fmt(S.cash)}</span>${S.day.locked?'<span class="dn">Tageslimit aktiv</span>':''}`;
+  $('st').textContent=timer?'läuft':'gestoppt';$('st').className='pill'+(timer?' on':'');
+  $('go').textContent=timer?'Stop':'Start';
+  const ks=syms();
+  $('mk').innerHTML=ks.map(s=>{const m=MK[s]||{};
+    if(m.err)return `<div class="mk"><b>${esc(s)}</b><span class="dn mute">Fehler: ${esc(m.err)}</span><span></span></div>`;
+    const ratio=m.ratio||0,w=Math.min(100,ratio/(c.factor*2)*100),th=Math.min(100,50);
+    return `<div class="mk"><b>${esc(s.replace('USDT',''))}</b><div class="bar"><i class="${ratio>=c.factor?'hot':''}" style="width:${w}%"></i><b style="left:${th}%"></b></div><span class="num">${m.price?fmt(m.price,m.price<1?5:2):'–'}<br><span class="mute">${ratio?fmt(ratio,1)+'x':''} ${m.move!=null?(m.move>=0?'+':'')+fmt(m.move)+'%':''}</span></span></div>`}).join('')||'<div class="mute">Keine Märkte eingetragen.</div>';
+  const ps=Object.entries(S.pos);
+  $('pos').innerHTML=ps.length?`<table><tr><th>Markt</th><th class="num">Einstieg</th><th class="num">Aktuell</th><th class="num">G/V</th></tr>${ps.map(([s,p])=>{const cur=LAST[s]??p.last,g=(cur/p.entry-1)*100;return `<tr><td>${esc(s)}</td><td class="num">${fmt(p.entry,4)}</td><td class="num">${fmt(cur,4)}</td><td class="num ${g>=0?'up':'dn'}">${g>=0?'+':''}${fmt(g)}%</td></tr>`}).join('')}</table>`:'<div class="mute">Keine offenen Positionen.</div>';
+  const w=S.trades.filter(t=>t.pnl>0).length;
+  $('tr').innerHTML=S.trades.length?`<div class="mute" style="margin-bottom:6px">${S.trades.length} Trades, Trefferquote ${fmt(w/S.trades.length*100,0)}%, Summe ${fmt(S.trades.reduce((a,t)=>a+t.pnl,0))}</div><table><tr><th>Markt</th><th>Grund</th><th class="num">%</th><th class="num">USD</th></tr>${S.trades.slice(0,50).map(t=>`<tr><td>${esc(t.sym)}</td><td>${esc(t.why)}</td><td class="num ${t.pnl>=0?'up':'dn'}">${fmt(t.pct)}</td><td class="num ${t.pnl>=0?'up':'dn'}">${fmt(t.pnl)}</td></tr>`).join('')}</table>`:'<div class="mute">Noch keine Trades.</div>';
+  $('log').innerHTML=S.log.length?S.log.slice(0,120).map(l=>`<div class="${l.c}"><span class="mute">${new Date(l.t).toLocaleString('de-CH',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span> ${esc(l.m)}</div>`).join(''):'<div class="mute">Leer.</div>';
+  drawChart();
+}
+function renderCfg(){
+  $('cfg').innerHTML=FIELDS.map(([k,l,t])=>`<label class="f"><span>${l}</span>${t==='sel'?`<select id="c_${k}">${['1m','3m','5m','15m','1h'].map(v=>`<option${S.cfg[k]===v?' selected':''}>${v}</option>`).join('')}</select>`:`<input id="c_${k}" ${t==='text'?'type="text"':'type="number" step="any" inputmode="decimal"'} value="${esc(S.cfg[k])}">`}</label>`).join('')+`<div class="row" style="margin-top:8px"><button class="pri" id="savecfg">Regeln speichern</button><span class="mute" id="cmsg"></span></div>`;
+  $('savecfg').onclick=()=>{
+    for(const [k,,t] of FIELDS){const v=$('c_'+k).value;S.cfg[k]=t?v:(isFinite(+v)&&v!==''?+v:S.cfg[k])}
+    save();$('cmsg').textContent='Gespeichert. Startkapital gilt erst nach Zurücksetzen.';render();
+  };
+}
+async function backtest(){
+  const c=S.cfg,out=$('btr');out.innerHTML='<div class="mute">Lade Daten…</div>';
+  const rows=[];let tot=0,n=0,wins=0;
+  for(const sym of syms()){
+    try{
+      const k=await klines(sym,c.interval,1000);let pos=null,pnl=0,tn=0,tw=0;const size=c.start*c.posPct/100;
+      for(let i=51;i<k.length;i++){
+        const b=k[i];
+        if(pos){const x=exitCheck(b.c,pos,c,b.ct,b.h,b.l);if(x){const r=(x[1]/pos.entry)*(1-c.fee/100)*(1-c.fee/100)-1;pnl+=size*r;tn++;if(r>0)tw++;pos=null}}
+        const s=signalAt(k,i,c);
+        if(s&&s.sig==='buy'&&!pos)pos={entry:b.c,peak:b.c,time:b.ct};
+        else if(s&&s.sig==='sell'&&pos){const r=(b.c/pos.entry)*(1-c.fee/100)**2-1;pnl+=size*r;tn++;if(r>0)tw++;pos=null}
+      }
+      const bh=(k[k.length-1].c/k[51].c-1)*100;
+      rows.push(`<tr><td>${esc(sym)}</td><td class="num">${tn}</td><td class="num">${tn?fmt(tw/tn*100,0)+'%':'–'}</td><td class="num ${pnl>=0?'up':'dn'}">${fmt(pnl)}</td><td class="num">${fmt(bh)}%</td></tr>`);
+      tot+=pnl;n+=tn;wins+=tw;
+    }catch(e){rows.push(`<tr><td>${esc(sym)}</td><td colspan="4" class="dn">${esc(e.message||e)}</td></tr>`)}
+  }
+  const days=(1000*({'1m':1,'3m':3,'5m':5,'15m':15,'1h':60}[c.interval]||5))/1440;
+  out.innerHTML=`<div class="mute">Zeitraum ca. ${fmt(days,1)} Tage, Positionsgrösse ${fmt(c.start*c.posPct/100,0)} USD je Trade, Gebühren eingerechnet.</div><div class="scroll"><table><tr><th>Markt</th><th class="num">Trades</th><th class="num">Treffer</th><th class="num">G/V USD</th><th class="num">Halten %</th></tr>${rows.join('')}</table></div><p><b class="${tot>=0?'up':'dn'}">Summe ${tot>=0?'+':''}${fmt(tot)} USD</b> aus ${n} Trades${n?`, Trefferquote ${fmt(wins/n*100,0)}%`:''}. „Halten“ = Kursveränderung ohne Handel zum Vergleich.</p>`;
+}
+let lock=null;
+$('wake').onclick=async()=>{try{if(lock){await lock.release();lock=null;$('wake').textContent='Bildschirm wach halten'}else{lock=await navigator.wakeLock.request('screen');$('wake').textContent='Wach-Modus aus';lock.addEventListener('release',()=>{lock=null;$('wake').textContent='Bildschirm wach halten'})}}catch(e){$('info').textContent='Wach halten wird von diesem Browser nicht unterstützt.'}};
+$('go').onclick=()=>timer?stop():start();
+$('bt').onclick=()=>backtest();
+let armed=false;
+$('reset').onclick=()=>{if(!armed){armed=true;$('rmsg').textContent='Nochmals tippen zum Bestätigen.';setTimeout(()=>{armed=false;$('rmsg').textContent=''},4000);return}
+  const run=!!timer;if(run)stop();S=fresh({...S.cfg});save();armed=false;$('rmsg').textContent='Zurückgesetzt.';render();if(run)start()};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&timer)tick()});
+window.VT={signalAt,exitCheck,median,get S(){return S}};
+renderCfg();render();
+}
+</script>
+</body>
+</html>
