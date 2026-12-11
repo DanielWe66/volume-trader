@@ -1,0 +1,35 @@
+name: Volumen-Trader Bot
+on:
+  schedule:
+    - cron: '2 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: bot
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 59
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Stand laden
+        env:
+          URL: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}
+        run: |
+          git config --global user.name "volume-trader-bot"
+          git config --global user.email "bot@users.noreply.github.com"
+          if ! git clone -q --depth 1 --branch bot-state "$URL" state; then
+            mkdir state && cd state && git init -q -b bot-state && git remote add origin "$URL"
+          fi
+      - name: Bot laufen lassen
+        env:
+          ALPACA_KEY_ID: ${{ secrets.ALPACA_KEY_ID }}
+          ALPACA_SECRET: ${{ secrets.ALPACA_SECRET }}
+          STATE_DIR: ${{ github.workspace }}/state
+          RUN_MINUTES: 55
+        run: node server/bot.mjs

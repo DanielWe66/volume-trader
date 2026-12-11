@@ -70,7 +70,10 @@ details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;f
   <div class="mute" id="info" style="margin-top:8px"></div>
 </div>
 
-<h2>Märkte</h2>
+<h2>Server-Bot (läuft rund um die Uhr)</h2>
+<div class="card" id="srv"><div class="mute">Suche Server-Stand…</div></div>
+
+<h2>Märkte (dieses Gerät)</h2>
 <div class="card" id="mk"><div class="mute">Noch keine Daten. Start drücken.</div></div>
 <p class="mute">Balken: Volumen der letzten abgeschlossenen Kerze im Verhältnis zum Median der 50 Kerzen davor. Strich = Auslöse-Schwelle.</p>
 
@@ -149,6 +152,7 @@ async function stockBars(sym,interval,limit){
 }
 async function alpacaOrder(sym,side,notional){
   if(S.cfg.broker!=='alpaca'||!hasKeys()||!isStock(sym))return;
+  if(SRV_ON){log(`${sym}: Order nicht an Alpaca gesendet, weil der Server-Bot das Demokonto führt`);return}
   try{
     let r;
     if(side==='buy')r=await fetch('https://paper-api.alpaca.markets/v2/orders',{method:'POST',headers:{...ah(),'Content-Type':'application/json'},body:JSON.stringify({symbol:sym,notional:notional.toFixed(2),side:'buy',type:'market',time_in_force:'day'})});
@@ -210,7 +214,26 @@ function closePos(sym,price,why){
   S.trades=S.trades.slice(0,200);
   log(`VERKAUF ${sym} @ ${fmt(price,4)} (${why}) Ergebnis ${pnl>=0?'+':''}${fmt(pnl)}`,pnl>=0?'up':'dn');
 }
-let LAST={},MK={},timer=null,busy=false;
+let LAST={},MK={},timer=null,busy=false,SRV_ON=false;
+async function loadServer(){
+  const el=$('srv');
+  try{
+    const m=location.hostname.match(/^(.+)\.github\.io$/),owner=m?m[1]:'DanielWe66',repo=(m&&location.pathname.split('/')[1])||'volume-trader';
+    const r=await fetch(`https://raw.githubusercontent.com/${owner}/${repo}/bot-state/state.json?t=${Math.floor(Date.now()/60000)}`,{cache:'no-store'});
+    if(!r.ok)throw new Error('none');
+    const v=await r.json(),age=(Date.now()-v.updated)/60000,c=v.cfg||{},pl=v.equity-(c.start||10000);
+    SRV_ON=age<90;
+    const ps=Object.entries(v.pos||{}),tr=v.trades||[],w=tr.filter(t=>t.pnl>0).length;
+    el.innerHTML=`<div class="row sp"><span class="pill${SRV_ON?' on':''}">${SRV_ON?'aktiv':'inaktiv'}</span><span class="mute">Stand ${new Date(v.updated).toLocaleString('de-CH',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span></div>
+    <div class="big num" style="text-align:left;font-size:30px;margin-top:6px">${fmt(v.equity)}</div>
+    <div class="row mute"><span class="${pl>=0?'up':'dn'}">Gesamt ${pl>=0?'+':''}${fmt(pl)} (${fmt(pl/(c.start||10000)*100)}%)</span><span>${tr.length} Trades${tr.length?', Treffer '+fmt(w/tr.length*100,0)+'%':''}</span><span>Alpaca ${v.alpaca?'verbunden':'nicht verbunden'}</span></div>
+    ${(v.errors||[]).length?`<div class="dn mute">Fehler: ${esc(v.errors.slice(0,3).join(' | '))}</div>`:''}
+    <div class="mute" style="margin-top:8px">Offen: ${ps.length?ps.map(([s,p])=>{const g=((v.last[s]??p.last)/p.entry-1)*100;return `${esc(s)} <span class="${g>=0?'up':'dn'}">${g>=0?'+':''}${fmt(g)}%</span>`}).join(', '):'keine Positionen'}</div>
+    <details><summary>Protokoll und Trades</summary><div class="log">${(v.log||[]).slice(0,80).map(l=>`<div class="${esc(l.c)}"><span class="mute">${new Date(l.t).toLocaleString('de-CH',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span> ${esc(l.m)}</div>`).join('')||'<div class="mute">Leer.</div>'}</div></details>
+    <div class="mute">Anzeige ist bis zu 15 Minuten verzögert. Solange der Server aktiv ist, sendet dieses Gerät keine Orders an Alpaca.</div>`;
+  }catch(e){SRV_ON=false;el.innerHTML='<div class="mute">Noch kein Server-Stand vorhanden.</div>'}
+}
+loadServer();setInterval(loadServer,120000);
 async function tick(){
   if(busy)return;busy=true;
   const c=S.cfg,now=Date.now();
@@ -322,7 +345,7 @@ $('bt').onclick=()=>backtest();
 let armed=false;
 $('reset').onclick=()=>{if(!armed){armed=true;$('rmsg').textContent='Nochmals tippen zum Bestätigen.';setTimeout(()=>{armed=false;$('rmsg').textContent=''},4000);return}
   const run=!!timer;if(run)stop();S=fresh({...S.cfg});save();armed=false;$('rmsg').textContent='Zurückgesetzt.';render();if(run)start()};
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&timer)tick()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadServer();if(timer)tick()}});
 window.VT={signalAt,exitCheck,median,get S(){return S}};
 renderCfg();render();
 }

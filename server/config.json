@@ -1,0 +1,17 @@
+{
+  "symbols": "BTCUSDT,ETHUSDT,SOLUSDT,XRPUSDT,BNBUSDT,DOGEUSDT",
+  "stocks": "AAPL,MSFT,NVDA,TSLA,AMZN,META,SPY",
+  "interval": "5m",
+  "factor": 3,
+  "minMove": 0.4,
+  "posPct": 10,
+  "maxPos": 3,
+  "stop": 1.5,
+  "take": 3,
+  "trail": 1.2,
+  "maxHoldH": 6,
+  "dayLoss": 3,
+  "fee": 0.1,
+  "start": 10000,
+  "pollS": 30
+}
