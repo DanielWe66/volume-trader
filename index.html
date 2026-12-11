@@ -57,7 +57,12 @@ details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;f
 </head>
 <body>
 <main>
-<div class="row sp"><h1>Volumen-Trader · Papierhandel</h1><span id="st" class="pill">gestoppt</span></div>
+<h1>Volumen-Trader · Papierhandel</h1>
+<h2 style="margin-top:12px">Server-Bot (läuft rund um die Uhr)</h2>
+<div class="card" id="srv"><div class="mute">Suche Server-Stand…</div></div>
+
+<details style="margin-top:20px"><summary>Test auf diesem Gerät (getrenntes Konto)&nbsp;<span id="st" class="pill">gestoppt</span></summary>
+<p class="mute">Eigenes virtuelles Konto, das nur handelt, solange diese Seite offen ist. Für die Auswertung zählt der Server-Bot oben.</p>
 <div class="card" style="margin-top:10px">
   <div class="mute">Kontowert (virtuell, USD)</div>
   <div class="big num" id="eq" style="text-align:left">10’000.00</div>
@@ -69,9 +74,6 @@ details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;f
   </div>
   <div class="mute" id="info" style="margin-top:8px"></div>
 </div>
-
-<h2>Server-Bot (läuft rund um die Uhr)</h2>
-<div class="card" id="srv"><div class="mute">Suche Server-Stand…</div></div>
 
 <h2>Märkte (dieses Gerät)</h2>
 <div class="card" id="mk"><div class="mute">Noch keine Daten. Start drücken.</div></div>
@@ -86,7 +88,9 @@ details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;f
 <h2>Protokoll</h2>
 <div class="card log" id="log"></div>
 
-<h2>Regeln und Risikogrenzen</h2>
+</details>
+
+<h2>Regeln und Risikogrenzen (dieses Gerät und Backtest)</h2>
 <div class="card" id="cfg"></div>
 
 <h2>Backtest</h2>
