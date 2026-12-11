@@ -12,7 +12,7 @@ const FILE=path.join(STATE_DIR,'state.json');
 const RUN_MS=(+process.env.RUN_MINUTES||55)*60e3;
 const POLL_MS=(+process.env.POLL_SECONDS||C.pollS)*1000;
 const PUSH_MS=(+process.env.PUSH_MINUTES||10)*60e3;
-const KEY=process.env.ALPACA_KEY_ID||'',SEC=process.env.ALPACA_SECRET||'';
+const KEY=(process.env.ALPACA_KEY_ID||'').trim(),SEC=(process.env.ALPACA_SECRET||'').trim();
 const hasKeys=!!(KEY&&SEC);
 const AH={'APCA-API-KEY-ID':KEY,'APCA-API-SECRET-KEY':SEC};
 const PAPER='https://paper-api.alpaca.markets';
