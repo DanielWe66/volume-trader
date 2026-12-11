@@ -93,15 +93,25 @@ details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;f
   <div id="btr" style="margin-top:10px"></div>
 </div>
 
+<h2>Alpaca-Demokonto (Aktien)</h2>
+<div class="card">
+  <p class="mute" style="margin-top:0">Mit einem Alpaca-Paper-Schlüssel kommen Aktien dazu (Kursdaten IEX, Handelszeit 15:30 bis 22:00 Uhr). Der Schlüssel bleibt nur auf diesem Gerät gespeichert und wird nur an Alpaca gesendet.</p>
+  <label class="f"><span>API Key ID</span><input id="k_id" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <label class="f"><span>Secret Key</span><input id="k_sec" type="password" autocomplete="off"></label>
+  <label class="f"><span>Orders an Alpaca-Demokonto senden</span><select id="k_mode"><option value="sim">Nein, nur simulieren</option><option value="alpaca">Ja, Paper-Konto</option></select></label>
+  <div class="row" style="margin-top:8px"><button class="pri" id="k_save">Speichern und testen</button><button id="k_del">Schlüssel löschen</button></div>
+  <div class="mute" id="k_msg" style="margin-top:8px"></div>
+</div>
+
 <h2>Broker und Echtgeld</h2>
 <div class="warn">
-  Echtgeld ist <b>nicht aktiv</b>. Plus500 bietet keine Handels-Schnittstelle (API) für Privatkunden, und eine iPhone-App kann nicht auf das Guthaben einer anderen App zugreifen. Für echten automatischen Handel braucht es einen Broker mit offizieller API (z.B. Interactive Brokers, Saxo, Alpaca) und einen kleinen Server, der rund um die Uhr läuft. Diese Version handelt nur mit virtuellem Geld.
+  Echtgeld ist <b>nicht aktiv</b>. Plus500 bietet keine Handels-Schnittstelle (API) für Privatkunden, und eine iPhone-App kann nicht auf das Guthaben einer anderen App zugreifen. Für echten automatischen Handel braucht es einen Broker mit offizieller API (z.B. Interactive Brokers, Saxo, Alpaca) und einen kleinen Server, der rund um die Uhr läuft. Diese Version handelt nur mit virtuellem Geld bzw. im Alpaca-Demokonto.
 </div>
 
 <details class="card" style="margin-top:16px"><summary>Konto zurücksetzen</summary>
   <div class="row"><button id="reset">Papierkonto auf Startkapital zurücksetzen</button><span class="mute" id="rmsg"></span></div>
 </details>
-<p class="mute">Marktdaten: öffentliche Binance-Kursdaten. Kein Anlagerat. Verluste sind möglich.</p>
+<p class="mute">Marktdaten: Binance (Krypto), Alpaca IEX (Aktien). Kein Anlagerat. Verluste sind möglich.</p>
 </main>
 <script>
 {
@@ -109,18 +119,48 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=(n,d=2)=>Number(n).toLocaleString('de-CH',{minimumFractionDigits:d,maximumFractionDigits:d});
 const KEY='vt_state_v1';
-const DEF={symbols:'BTCUSDT,ETHUSDT,SOLUSDT,XRPUSDT,BNBUSDT,DOGEUSDT',interval:'5m',factor:3,minMove:0.4,posPct:10,maxPos:3,stop:1.5,take:3,trail:1.2,maxHoldH:6,dayLoss:3,fee:0.1,start:10000,pollS:30};
-const FIELDS=[['symbols','Märkte (kommagetrennt)','text'],['interval','Kerzen-Intervall','sel'],['factor','Volumen-Faktor (x Median)'],['minMove','Mindest-Kursbewegung der Kerze %'],['posPct','Positionsgrösse % vom Konto'],['maxPos','Max. offene Positionen'],['stop','Stop-Loss %'],['take','Take-Profit %'],['trail','Trailing-Stop %'],['maxHoldH','Max. Haltedauer Stunden'],['dayLoss','Tages-Verlustlimit %'],['fee','Gebühr je Seite %'],['start','Startkapital (USD)']];
+const DEF={symbols:'BTCUSDT,ETHUSDT,SOLUSDT,XRPUSDT,BNBUSDT,DOGEUSDT',stocks:'AAPL,MSFT,NVDA,TSLA,AMZN,META,SPY',interval:'5m',factor:3,minMove:0.4,posPct:10,maxPos:3,stop:1.5,take:3,trail:1.2,maxHoldH:6,dayLoss:3,fee:0.1,start:10000,pollS:30,broker:'sim'};
+const FIELDS=[['symbols','Krypto-Märkte (kommagetrennt)','text'],['stocks','Aktien (nur mit Alpaca)','text'],['interval','Kerzen-Intervall','sel'],['factor','Volumen-Faktor (x Median)'],['minMove','Mindest-Kursbewegung der Kerze %'],['posPct','Positionsgrösse % vom Konto'],['maxPos','Max. offene Positionen'],['stop','Stop-Loss %'],['take','Take-Profit %'],['trail','Trailing-Stop %'],['maxHoldH','Max. Haltedauer Stunden'],['dayLoss','Tages-Verlustlimit %'],['fee','Gebühr je Seite %'],['start','Startkapital (USD)']];
 const HOSTS=['https://data-api.binance.vision','https://api.binance.com'];
 let S=load();
 function fresh(cfg){return {cfg,cash:cfg.start,pos:{},trades:[],log:[],eq:[[Date.now(),cfg.start]],day:{d:today(),eq:cfg.start,locked:false},seen:{}}}
 function load(){try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.cfg){s.cfg={...DEF,...s.cfg};return s}}catch(e){}return fresh({...DEF})}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 function today(){const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()}
-function syms(){return S.cfg.symbols.split(',').map(s=>s.trim().toUpperCase()).filter(Boolean)}
+const list=v=>String(v||'').split(',').map(s=>s.trim().toUpperCase()).filter(Boolean);
+function syms(){return [...list(S.cfg.symbols),...(hasKeys()?list(S.cfg.stocks):[])]}
+const isStock=s=>!/USDT$/.test(s);
+const KK='vt_alpaca_v1';
+function getKeys(){try{return JSON.parse(localStorage.getItem(KK))||{}}catch(e){return {}}}
+function hasKeys(){const k=getKeys();return !!(k.id&&k.secret)}
+function ah(){const k=getKeys();return {'APCA-API-KEY-ID':k.id,'APCA-API-SECRET-KEY':k.secret}}
+const MIN={'1m':1,'3m':3,'5m':5,'15m':15,'1h':60};
+async function stockBars(sym,interval,limit){
+  const m=MIN[interval]||5,tf=m===60?'1Hour':m+'Min';
+  const start=new Date(Date.now()-Math.max(4,limit*m/390*1.6+4)*86400e3).toISOString();
+  const r=await fetch(`https://data.alpaca.markets/v2/stocks/${encodeURIComponent(sym)}/bars?timeframe=${tf}&start=${start}&limit=10000&feed=iex&adjustment=raw`,{headers:ah()});
+  if(!r.ok)throw new Error('Alpaca Daten HTTP '+r.status);
+  const j=await r.json();let b=(j.bars||[]).map(x=>{const t=Date.parse(x.t);return {t,o:x.o,h:x.h,l:x.l,c:x.c,qv:x.v*(x.vw||x.c),ct:t+m*60e3-1}});
+  if(!b.length)throw new Error('keine Kursdaten');
+  b=b.slice(-limit);
+  // offene Kerze anhängen bzw. kennzeichnen, damit Index length-2 die letzte abgeschlossene ist
+  if(b[b.length-1].ct<Date.now())b.push({...b[b.length-1],t:b[b.length-1].ct+1,o:b[b.length-1].c,h:b[b.length-1].c,l:b[b.length-1].c,qv:0});
+  return b;
+}
+async function alpacaOrder(sym,side,notional){
+  if(S.cfg.broker!=='alpaca'||!hasKeys()||!isStock(sym))return;
+  try{
+    let r;
+    if(side==='buy')r=await fetch('https://paper-api.alpaca.markets/v2/orders',{method:'POST',headers:{...ah(),'Content-Type':'application/json'},body:JSON.stringify({symbol:sym,notional:notional.toFixed(2),side:'buy',type:'market',time_in_force:'day'})});
+    else r=await fetch(`https://paper-api.alpaca.markets/v2/positions/${encodeURIComponent(sym)}`,{method:'DELETE',headers:ah()});
+    if(!r.ok){let m='';try{m=(await r.json()).message||''}catch(e){}throw new Error('HTTP '+r.status+' '+m)}
+    log(`Alpaca-Demokonto: ${side==='buy'?'Kauforder':'Verkaufsorder'} ${sym} übermittelt`,'up');
+  }catch(e){log(`Alpaca-Order ${sym} fehlgeschlagen: ${e.message||e}`,'dn')}
+}
 function log(msg,cls=''){S.log.unshift({t:Date.now(),m:msg,c:cls});S.log=S.log.slice(0,300)}
 
 async function klines(sym,interval,limit){
+  if(isStock(sym))return stockBars(sym,interval,limit);
   let err;
   for(const h of HOSTS){
     try{const r=await fetch(`${h}/api/v3/klines?symbol=${encodeURIComponent(sym)}&interval=${interval}&limit=${limit}`);
@@ -159,12 +199,13 @@ function openPos(sym,price,why){
   if(amt<10){log(`${sym}: Kaufsignal, aber zu wenig Cash`);return}
   const fee=amt*c.fee/100,qty=(amt-fee)/price;
   S.cash-=amt;S.pos[sym]={qty,entry:price,cost:amt,time:Date.now(),peak:price,last:price};
+  alpacaOrder(sym,'buy',amt);
   log(`KAUF ${sym} ${fmt(qty,6)} @ ${fmt(price,4)} (${why})`,'up');
 }
 function closePos(sym,price,why){
   const p=S.pos[sym];if(!p)return;
   const gross=p.qty*price,fee=gross*S.cfg.fee/100,net=gross-fee,pnl=net-p.cost;
-  S.cash+=net;delete S.pos[sym];
+  S.cash+=net;delete S.pos[sym];alpacaOrder(sym,'sell',0);
   S.trades.unshift({sym,entry:p.entry,exit:price,pnl,pct:pnl/p.cost*100,why,t0:p.time,t1:Date.now()});
   S.trades=S.trades.slice(0,200);
   log(`VERKAUF ${sym} @ ${fmt(price,4)} (${why}) Ergebnis ${pnl>=0?'+':''}${fmt(pnl)}`,pnl>=0?'up':'dn');
@@ -180,6 +221,7 @@ async function tick(){
       const k=await klines(sym,c.interval,60);
       const price=k[k.length-1].c;LAST[sym]=price;
       const s=signalAt(k,k.length-2,c);MK[sym]={price,...(s||{})};
+      if(isStock(sym)&&now-k[k.length-2].ct>15*60e3){MK[sym].closed=true;continue}
       const p=S.pos[sym];
       if(p){p.last=price;const x=exitCheck(price,p,c,now);if(x)closePos(sym,price,x[0])}
       if(s&&s.sig&&S.seen[sym]!==s.t){
@@ -224,7 +266,7 @@ function render(){
   $('mk').innerHTML=ks.map(s=>{const m=MK[s]||{};
     if(m.err)return `<div class="mk"><b>${esc(s)}</b><span class="dn mute">Fehler: ${esc(m.err)}</span><span></span></div>`;
     const ratio=m.ratio||0,w=Math.min(100,ratio/(c.factor*2)*100),th=Math.min(100,50);
-    return `<div class="mk"><b>${esc(s.replace('USDT',''))}</b><div class="bar"><i class="${ratio>=c.factor?'hot':''}" style="width:${w}%"></i><b style="left:${th}%"></b></div><span class="num">${m.price?fmt(m.price,m.price<1?5:2):'–'}<br><span class="mute">${ratio?fmt(ratio,1)+'x':''} ${m.move!=null?(m.move>=0?'+':'')+fmt(m.move)+'%':''}</span></span></div>`}).join('')||'<div class="mute">Keine Märkte eingetragen.</div>';
+    return `<div class="mk"><b>${esc(s.replace('USDT',''))}</b><div class="bar"><i class="${ratio>=c.factor?'hot':''}" style="width:${w}%"></i><b style="left:${th}%"></b></div><span class="num">${m.price?fmt(m.price,m.price<1?5:2):'–'}<br><span class="mute">${m.closed?'Börse zu ':''}${ratio?fmt(ratio,1)+'x':''} ${m.move!=null?(m.move>=0?'+':'')+fmt(m.move)+'%':''}</span></span></div>`}).join('')||'<div class="mute">Keine Märkte eingetragen.</div>';
   const ps=Object.entries(S.pos);
   $('pos').innerHTML=ps.length?`<table><tr><th>Markt</th><th class="num">Einstieg</th><th class="num">Aktuell</th><th class="num">G/V</th></tr>${ps.map(([s,p])=>{const cur=LAST[s]??p.last,g=(cur/p.entry-1)*100;return `<tr><td>${esc(s)}</td><td class="num">${fmt(p.entry,4)}</td><td class="num">${fmt(cur,4)}</td><td class="num ${g>=0?'up':'dn'}">${g>=0?'+':''}${fmt(g)}%</td></tr>`}).join('')}</table>`:'<div class="mute">Keine offenen Positionen.</div>';
   const w=S.trades.filter(t=>t.pnl>0).length;
@@ -262,6 +304,19 @@ async function backtest(){
 }
 let lock=null;
 $('wake').onclick=async()=>{try{if(lock){await lock.release();lock=null;$('wake').textContent='Bildschirm wach halten'}else{lock=await navigator.wakeLock.request('screen');$('wake').textContent='Wach-Modus aus';lock.addEventListener('release',()=>{lock=null;$('wake').textContent='Bildschirm wach halten'})}}catch(e){$('info').textContent='Wach halten wird von diesem Browser nicht unterstützt.'}};
+async function testAlpaca(){
+  const m=$('k_msg');if(!hasKeys()){m.textContent='Kein Schlüssel gespeichert.';return}
+  m.textContent='Teste Verbindung…';
+  try{const r=await fetch('https://paper-api.alpaca.markets/v2/account',{headers:ah()});if(!r.ok)throw new Error('HTTP '+r.status);const a=await r.json();
+    await stockBars('AAPL','5m',5);
+    m.textContent=`Verbunden. Demokonto ${a.account_number||''}: Wert ${fmt(+a.equity)} USD, Kaufkraft ${fmt(+a.buying_power)} USD. Aktiendaten erreichbar.`;
+  }catch(e){m.textContent='Fehler: '+(e.message||e)+'. Schlüssel aus dem Paper-Bereich verwenden.'}
+}
+{const k=getKeys();$('k_id').value=k.id||'';$('k_sec').value=k.secret?'••••••••':'';$('k_mode').value=S.cfg.broker||'sim'}
+$('k_save').onclick=()=>{const old=getKeys(),sec=$('k_sec').value.trim();
+  try{localStorage.setItem(KK,JSON.stringify({id:$('k_id').value.trim(),secret:sec==='••••••••'?old.secret:sec}))}catch(e){}
+  S.cfg.broker=$('k_mode').value;save();$('k_sec').value=hasKeys()?'••••••••':'';render();testAlpaca()};
+$('k_del').onclick=()=>{try{localStorage.removeItem(KK)}catch(e){}S.cfg.broker='sim';save();$('k_id').value='';$('k_sec').value='';$('k_mode').value='sim';$('k_msg').textContent='Schlüssel gelöscht.';render()};
 $('go').onclick=()=>timer?stop():start();
 $('bt').onclick=()=>backtest();
 let armed=false;
