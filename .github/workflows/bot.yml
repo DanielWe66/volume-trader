@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  actions: write
 concurrency:
   group: bot
   cancel-in-progress: false
@@ -33,3 +34,10 @@ jobs:
           STATE_DIR: ${{ github.workspace }}/state
           RUN_MINUTES: 55
         run: node server/bot.mjs
+      - name: Nächsten Lauf anstossen
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ job.status }}" != "success" ]; then sleep 300; fi
+          gh workflow run bot.yml --repo "${{ github.repository }}" --ref main
