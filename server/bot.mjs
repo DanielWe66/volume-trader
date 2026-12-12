@@ -126,7 +126,7 @@ async function tick(){
   if(errs.length)console.log('Fehler:',errs.join(' | '));
 }
 function save(){
-  S.updated=Date.now();S.last=LAST;S.mk=MK;S.cfg=C;S.equity=equity();S.alpaca=hasKeys;
+  S.updated=Date.now();S.last=LAST;S.mk=MK;S.cfg=C;S.equity=equity();S.alpaca=hasKeys;S.diag=DIAG;
   fs.mkdirSync(STATE_DIR,{recursive:true});fs.writeFileSync(FILE,JSON.stringify(S));
 }
 function push(){
@@ -137,6 +137,12 @@ function push(){
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const t0=Date.now();let lastPush=0,stop=false;
 process.on('SIGTERM',()=>{stop=true});process.on('SIGINT',()=>{stop=true});
+let DIAG=null;
+if(hasKeys){
+  DIAG={idLen:KEY.length,idStartsPK:KEY.startsWith('PK'),secLen:SEC.length,swapped:SEC.startsWith('PK')};
+  try{const r=await fetch(`${PAPER}/v2/account`,{headers:AH});DIAG.account=r.status}catch(e){DIAG.account=String(e.message)}
+  console.log('Alpaca-Prüfung',JSON.stringify(DIAG));
+}
 console.log(`Start. Märkte: ${syms().join(', ')}. Alpaca-Demokonto: ${hasKeys?'ja':'nein (nur Krypto)'}`);
 while(!stop&&Date.now()-t0<RUN_MS){
   try{await tick()}catch(e){console.log('Tick-Fehler:',e.message)}
