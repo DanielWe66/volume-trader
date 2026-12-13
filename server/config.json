@@ -1,6 +1,6 @@
 {
   "symbols": "BTCUSDT,ETHUSDT,SOLUSDT,XRPUSDT,BNBUSDT,DOGEUSDT",
-  "stocks": "AAPL,MSFT,NVDA,TSLA,AMZN,META,SPY",
+  "stocks": "QQQ,DIA,IWM,SPY",
   "interval": "5m",
   "factor": 3,
   "minMove": 0.4,
