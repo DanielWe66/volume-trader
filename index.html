@@ -90,7 +90,7 @@ details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;f
 
 </details>
 
-<h2>Regeln und Risikogrenzen (dieses Gerät und Backtest)</h2>
+<h2>Regeln und Risikogrenzen</h2>
 <div class="card" id="cfg"></div>
 
 <h2>Backtest</h2>
@@ -301,11 +301,31 @@ function render(){
   $('log').innerHTML=S.log.length?S.log.slice(0,120).map(l=>`<div class="${l.c}"><span class="mute">${new Date(l.t).toLocaleString('de-CH',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span> ${esc(l.m)}</div>`).join(''):'<div class="mute">Leer.</div>';
   drawChart();
 }
+const TK='vt_gh_v1';
+function getTok(){try{return localStorage.getItem(TK)||''}catch(e){return ''}}
+function ghRepo(){const m=location.hostname.match(/^(.+)\.github\.io$/);return (m?m[1]:'DanielWe66')+'/'+((m&&location.pathname.split('/')[1])||'volume-trader')}
+async function pushCfg(){
+  const url=`https://api.github.com/repos/${ghRepo()}/contents/server/config.json`,h={Authorization:'Bearer '+getTok(),Accept:'application/vnd.github+json'};
+  const g=await fetch(url,{headers:h,cache:'no-store'});
+  if(g.status===401)throw new Error('Token ungültig oder abgelaufen');
+  if(!g.ok)throw new Error('GitHub HTTP '+g.status);
+  const cur=await g.json(),c={};
+  for(const k of ['symbols','stocks','interval','factor','minMove','posPct','maxPos','stop','take','trail','maxHoldH','dayLoss','fee'])c[k]=S.cfg[k];
+  c.start=10000;c.pollS=30;
+  const body=JSON.stringify(c,null,2)+'\n';
+  const p=await fetch(url,{method:'PUT',headers:{...h,'Content-Type':'application/json'},body:JSON.stringify({message:'Regeln aus der App',content:btoa(unescape(encodeURIComponent(body))),sha:cur.sha})});
+  if(p.status===403||p.status===404)throw new Error('Token hat kein Schreibrecht auf das Repository');
+  if(!p.ok)throw new Error('GitHub HTTP '+p.status);
+}
 function renderCfg(){
-  $('cfg').innerHTML=FIELDS.map(([k,l,t])=>`<label class="f"><span>${l}</span>${t==='sel'?`<select id="c_${k}">${['1m','3m','5m','15m','1h'].map(v=>`<option${S.cfg[k]===v?' selected':''}>${v}</option>`).join('')}</select>`:`<input id="c_${k}" ${t==='text'?'type="text"':'type="number" step="any" inputmode="decimal"'} value="${esc(S.cfg[k])}">`}</label>`).join('')+`<div class="row" style="margin-top:8px"><button class="pri" id="savecfg">Regeln speichern</button><span class="mute" id="cmsg"></span></div>`;
+  $('cfg').innerHTML=FIELDS.map(([k,l,t])=>`<label class="f"><span>${l}</span>${t==='sel'?`<select id="c_${k}">${['1m','3m','5m','15m','1h'].map(v=>`<option${S.cfg[k]===v?' selected':''}>${v}</option>`).join('')}</select>`:`<input id="c_${k}" ${t==='text'?'type="text"':'type="number" step="any" inputmode="decimal"'} value="${esc(S.cfg[k])}">`}</label>`).join('')+`<label class="f"><span>GitHub-Token (überträgt die Regeln an den Server)</span><input id="gh_tok" type="password" autocomplete="off" placeholder="${getTok()?'gespeichert':'leer'}"></label><div class="row" style="margin-top:8px"><button class="pri" id="savecfg">Regeln speichern</button><span class="mute" id="cmsg"></span></div>`;
   $('savecfg').onclick=()=>{
     for(const [k,,t] of FIELDS){const v=$('c_'+k).value;S.cfg[k]=t?v:(isFinite(+v)&&v!==''?+v:S.cfg[k])}
-    save();$('cmsg').textContent='Gespeichert. Startkapital gilt erst nach Zurücksetzen.';render();
+    const t=$('gh_tok').value.trim();if(t){try{localStorage.setItem(TK,t)}catch(e){}$('gh_tok').value='';$('gh_tok').placeholder='gespeichert'}
+    save();render();
+    if(!getTok()){$('cmsg').textContent='Auf diesem Gerät gespeichert. Ohne GitHub-Token bleibt der Server unverändert.';return}
+    $('cmsg').textContent='Übertrage an Server…';
+    pushCfg().then(()=>{$('cmsg').textContent='Gespeichert und an den Server übertragen. Gilt dort in etwa 5 Minuten. Startkapital wird nicht übertragen.'}).catch(e=>{$('cmsg').textContent='Auf dem Gerät gespeichert, Server-Übertragung fehlgeschlagen: '+(e.message||e)});
   };
 }
 async function backtest(){

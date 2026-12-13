@@ -7,6 +7,28 @@ import {fileURLToPath} from 'node:url';
 
 const DIR=path.dirname(fileURLToPath(import.meta.url));
 const C=JSON.parse(fs.readFileSync(path.join(DIR,'config.json'),'utf8'));
+// Regeln aus der App: nur bekannte Felder, Zahlen in festen Grenzen
+const LIM={factor:[1.2,50],minMove:[0,20],posPct:[1,25],maxPos:[1,10],stop:[0.2,20],take:[0.2,50],trail:[0.2,20],maxHoldH:[0.25,168],dayLoss:[0.5,20],fee:[0,2]};
+function sanitize(n){
+  const o={};
+  for(const [k,[lo,hi]] of Object.entries(LIM)){const v=+n[k];if(Number.isFinite(v))o[k]=Math.min(hi,Math.max(lo,v))}
+  if(['1m','3m','5m','15m','1h'].includes(n.interval))o.interval=n.interval;
+  for(const k of ['symbols','stocks'])if(typeof n[k]==='string'){const l=n[k].split(',').map(x=>x.trim().toUpperCase()).filter(x=>/^[A-Z0-9.]{1,12}$/.test(x)).slice(0,20);
+    o[k]=(k==='symbols'?l.filter(x=>x.endsWith('USDT')):l.filter(x=>!x.endsWith('USDT'))).join(',')}
+  return o;
+}
+Object.assign(C,sanitize(C));
+let cfgAt=Date.now();
+async function reloadCfg(){
+  if(!process.env.GITHUB_REPOSITORY||Date.now()-cfgAt<4*60e3)return;
+  cfgAt=Date.now();
+  try{
+    const r=await fetch(`https://raw.githubusercontent.com/${process.env.GITHUB_REPOSITORY}/main/server/config.json?t=${Date.now()}`,{signal:AbortSignal.timeout(10000)});
+    if(!r.ok)return;
+    const n=sanitize(await r.json()),ch=Object.keys(n).filter(k=>n[k]!==C[k]);
+    if(ch.length){Object.assign(C,n);log('Regeln aktualisiert: '+ch.map(k=>k+'='+n[k]).join(', '))}
+  }catch(e){}
+}
 const STATE_DIR=process.env.STATE_DIR||path.join(DIR,'..','state');
 const FILE=path.join(STATE_DIR,'state.json');
 const RUN_MS=(+process.env.RUN_MINUTES||55)*60e3;
@@ -99,7 +121,8 @@ async function closePos(sym,price,why){
 async function tick(){
   const now=Date.now();let errs=[];
   if(S.day.d!==today()){S.day={d:today(),eq:equity(),locked:false};log('Neuer Handelstag, Verlustlimit zurückgesetzt')}
-  for(const sym of syms()){
+  await reloadCfg();
+  for(const sym of new Set([...syms(),...Object.keys(S.pos)])){
     try{
       const k=await bars(sym,60);
       const price=k[k.length-1].c;LAST[sym]=price;
@@ -110,7 +133,7 @@ async function tick(){
       if(s&&s.sig&&S.seen[sym]!==s.t){
         S.seen[sym]=s.t;
         log(`${sym}: Volumen ${f(s.ratio,1)}x, Kerze ${s.move>=0?'+':''}${f(s.move)}% → ${s.sig==='buy'?'Kaufsignal':'Verkaufssignal'}`);
-        if(s.sig==='buy'&&!S.pos[sym]&&!S.day.locked&&Object.keys(S.pos).length<C.maxPos)await openPos(sym,price,`Volumen ${f(s.ratio,1)}x`);
+        if(s.sig==='buy'&&syms().includes(sym)&&!S.pos[sym]&&!S.day.locked&&Object.keys(S.pos).length<C.maxPos)await openPos(sym,price,`Volumen ${f(s.ratio,1)}x`);
         else if(s.sig==='sell'&&S.pos[sym])await closePos(sym,price,'Verkaufsdruck mit hohem Volumen');
       }
     }catch(e){errs.push(sym+': '+(e.message||e));MK[sym]={err:String(e.message||e)}}
