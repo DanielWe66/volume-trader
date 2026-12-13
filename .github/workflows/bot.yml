@@ -33,6 +33,7 @@ jobs:
           ALPACA_SECRET: ${{ secrets.ALPACA_SECRET }}
           STATE_DIR: ${{ github.workspace }}/state
           RUN_MINUTES: 55
+          GH_TOKEN: ${{ github.token }}
         run: node server/bot.mjs
       - name: Nächsten Lauf anstossen
         if: always()

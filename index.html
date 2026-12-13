@@ -60,6 +60,10 @@ details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;f
 <h1>Volumen-Trader · Papierhandel</h1>
 <h2 style="margin-top:12px">Server-Bot (läuft rund um die Uhr)</h2>
 <div class="card" id="srv"><div class="mute">Suche Server-Stand…</div></div>
+<div class="row" style="margin-top:10px">
+  <button id="m_run">Fortsetzen</button><button id="m_pause">Pause</button><button id="m_stop">Alles verkaufen und stoppen</button>
+</div>
+<div class="mute" id="m_msg" style="margin-top:6px">Pause: keine neuen Käufe, offene Positionen laufen normal aus.</div>
 
 <details style="margin-top:20px"><summary>Test auf diesem Gerät (getrenntes Konto)&nbsp;<span id="st" class="pill">gestoppt</span></summary>
 <p class="mute">Eigenes virtuelles Konto, das nur handelt, solange diese Seite offen ist. Für die Auswertung zählt der Server-Bot oben.</p>
@@ -228,7 +232,7 @@ async function loadServer(){
     const v=await r.json(),age=(Date.now()-v.updated)/60000,c=v.cfg||{},pl=v.equity-(c.start||10000);
     SRV_ON=age<90;
     const ps=Object.entries(v.pos||{}),tr=v.trades||[],w=tr.filter(t=>t.pnl>0).length;
-    el.innerHTML=`<div class="row sp"><span class="pill${SRV_ON?' on':''}">${SRV_ON?'aktiv':'inaktiv'}</span><span class="mute">Stand ${new Date(v.updated).toLocaleString('de-CH',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span></div>
+    el.innerHTML=`<div class="row sp"><span class="pill${SRV_ON&&(v.mode||'run')==='run'?' on':''}">${!SRV_ON?'inaktiv':{run:'aktiv',pause:'Pause',stop:'gestoppt'}[v.mode||'run']}</span><span class="mute">Stand ${new Date(v.updated).toLocaleString('de-CH',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span></div>
     <div class="big num" style="text-align:left;font-size:30px;margin-top:6px">${fmt(v.equity)}</div>
     <div class="row mute"><span class="${pl>=0?'up':'dn'}">Gesamt ${pl>=0?'+':''}${fmt(pl)} (${fmt(pl/(c.start||10000)*100)}%)</span><span>${tr.length} Trades${tr.length?', Treffer '+fmt(w/tr.length*100,0)+'%':''}</span><span>Alpaca ${v.alpaca?'verbunden':'nicht verbunden'}</span></div>
     ${(v.errors||[]).length?`<div class="dn mute">Fehler: ${esc(v.errors.slice(0,3).join(' | '))}</div>`:''}
@@ -304,19 +308,31 @@ function render(){
 const TK='vt_gh_v1';
 function getTok(){try{return localStorage.getItem(TK)||''}catch(e){return ''}}
 function ghRepo(){const m=location.hostname.match(/^(.+)\.github\.io$/);return (m?m[1]:'DanielWe66')+'/'+((m&&location.pathname.split('/')[1])||'volume-trader')}
-async function pushCfg(){
+async function pushCfg(mode){
   const url=`https://api.github.com/repos/${ghRepo()}/contents/server/config.json`,h={Authorization:'Bearer '+getTok(),Accept:'application/vnd.github+json'};
   const g=await fetch(url,{headers:h,cache:'no-store'});
   if(g.status===401)throw new Error('Token ungültig oder abgelaufen');
   if(!g.ok)throw new Error('GitHub HTTP '+g.status);
-  const cur=await g.json(),c={};
-  for(const k of ['symbols','stocks','interval','factor','minMove','posPct','maxPos','stop','take','trail','maxHoldH','dayLoss','fee'])c[k]=S.cfg[k];
-  c.start=10000;c.pollS=30;
+  const cur=await g.json(),c={};let old={};
+  try{old=JSON.parse(decodeURIComponent(escape(atob(cur.content.replace(/\s/g,'')))))}catch(e){}
+  if(mode){Object.assign(c,old);c.mode=mode}
+  else for(const k of ['symbols','stocks','interval','factor','minMove','posPct','maxPos','stop','take','trail','maxHoldH','dayLoss','fee'])c[k]=S.cfg[k];
+  if(!mode){c.mode=old.mode||'run';c.start=10000;c.pollS=30}
   const body=JSON.stringify(c,null,2)+'\n';
-  const p=await fetch(url,{method:'PUT',headers:{...h,'Content-Type':'application/json'},body:JSON.stringify({message:'Regeln aus der App',content:btoa(unescape(encodeURIComponent(body))),sha:cur.sha})});
+  const p=await fetch(url,{method:'PUT',headers:{...h,'Content-Type':'application/json'},body:JSON.stringify({message:mode?'Server-Modus: '+mode:'Regeln aus der App',content:btoa(unescape(encodeURIComponent(body))),sha:cur.sha})});
   if(p.status===403||p.status===404)throw new Error('Token hat kein Schreibrecht auf das Repository');
   if(!p.ok)throw new Error('GitHub HTTP '+p.status);
 }
+let stopArm=false;
+function setMode(mode){
+  const m=$('m_msg');
+  if(!getTok()){m.textContent='Dafür braucht es den GitHub-Token (unten bei den Regeln eintragen).';return}
+  if(mode==='stop'&&!stopArm){stopArm=true;m.textContent='Nochmals tippen: Der Server verkauft dann alle offenen Positionen.';setTimeout(()=>{stopArm=false},5000);return}
+  stopArm=false;m.textContent='Übertrage…';
+  pushCfg(mode).then(()=>{m.textContent={run:'Fortsetzen übertragen.',pause:'Pause übertragen.',stop:'Stopp übertragen.'}[mode]+' Der Server reagiert in etwa einer Minute, die Anzeige oben folgt kurz danach.';setTimeout(loadServer,90000)})
+    .catch(e=>{m.textContent='Fehlgeschlagen: '+(e.message||e)});
+}
+$('m_run').onclick=()=>setMode('run');$('m_pause').onclick=()=>setMode('pause');$('m_stop').onclick=()=>setMode('stop');
 function renderCfg(){
   $('cfg').innerHTML=FIELDS.map(([k,l,t])=>`<label class="f"><span>${l}</span>${t==='sel'?`<select id="c_${k}">${['1m','3m','5m','15m','1h'].map(v=>`<option${S.cfg[k]===v?' selected':''}>${v}</option>`).join('')}</select>`:`<input id="c_${k}" ${t==='text'?'type="text"':'type="number" step="any" inputmode="decimal"'} value="${esc(S.cfg[k])}">`}</label>`).join('')+`<label class="f"><span>GitHub-Token (überträgt die Regeln an den Server)</span><input id="gh_tok" type="password" autocomplete="off" placeholder="${getTok()?'gespeichert':'leer'}"></label><div class="row" style="margin-top:8px"><button class="pri" id="savecfg">Regeln speichern</button><span class="mute" id="cmsg"></span></div>`;
   $('savecfg').onclick=()=>{

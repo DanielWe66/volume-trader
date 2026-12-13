@@ -15,18 +15,24 @@ function sanitize(n){
   if(['1m','3m','5m','15m','1h'].includes(n.interval))o.interval=n.interval;
   for(const k of ['symbols','stocks'])if(typeof n[k]==='string'){const l=n[k].split(',').map(x=>x.trim().toUpperCase()).filter(x=>/^[A-Z0-9.]{1,12}$/.test(x)).slice(0,20);
     o[k]=(k==='symbols'?l.filter(x=>x.endsWith('USDT')):l.filter(x=>!x.endsWith('USDT'))).join(',')}
+  o.mode=['run','pause','stop'].includes(n.mode)?n.mode:'run';
   return o;
 }
 Object.assign(C,sanitize(C));
-let cfgAt=Date.now();
+let cfgAt=0,forcePush=false;
 async function reloadCfg(){
-  if(!process.env.GITHUB_REPOSITORY||Date.now()-cfgAt<4*60e3)return;
+  if(!process.env.GITHUB_REPOSITORY||Date.now()-cfgAt<55e3)return;
   cfgAt=Date.now();
   try{
-    const r=await fetch(`https://raw.githubusercontent.com/${process.env.GITHUB_REPOSITORY}/main/server/config.json?t=${Date.now()}`,{signal:AbortSignal.timeout(10000)});
+    const tok=process.env.GH_TOKEN;
+    const r=tok?await fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/contents/server/config.json?ref=main`,{headers:{Authorization:'Bearer '+tok,Accept:'application/vnd.github.raw+json'},signal:AbortSignal.timeout(10000)})
+      :await fetch(`https://raw.githubusercontent.com/${process.env.GITHUB_REPOSITORY}/main/server/config.json?t=${Date.now()}`,{signal:AbortSignal.timeout(10000)});
     if(!r.ok)return;
     const n=sanitize(await r.json()),ch=Object.keys(n).filter(k=>n[k]!==C[k]);
-    if(ch.length){Object.assign(C,n);log('Regeln aktualisiert: '+ch.map(k=>k+'='+n[k]).join(', '))}
+    if(ch.length){Object.assign(C,n);
+      const o=ch.filter(k=>k!=='mode');
+      if(o.length)log('Regeln aktualisiert: '+o.map(k=>k+'='+n[k]).join(', '));
+      if(ch.includes('mode')){log({run:'Handel fortgesetzt',pause:'Pause: keine neuen Käufe, offene Positionen laufen aus',stop:'Stopp: alle Positionen werden verkauft, keine neuen Käufe'}[n.mode]);forcePush=true}}
   }catch(e){}
 }
 const STATE_DIR=process.env.STATE_DIR||path.join(DIR,'..','state');
@@ -129,11 +135,11 @@ async function tick(){
       const s=signalAt(k,k.length-2);MK[sym]={price,...(s||{})};
       if(isStock(sym)&&now-k[k.length-2].ct>15*60e3){MK[sym].closed=true;continue}
       const p=S.pos[sym];
-      if(p){p.last=price;const x=exitCheck(price,p,now);if(x)await closePos(sym,price,x)}
+      if(p){p.last=price;const x=C.mode==='stop'?'Manuell gestoppt':exitCheck(price,p,now);if(x){await closePos(sym,price,x);forcePush=true}}
       if(s&&s.sig&&S.seen[sym]!==s.t){
         S.seen[sym]=s.t;
         log(`${sym}: Volumen ${f(s.ratio,1)}x, Kerze ${s.move>=0?'+':''}${f(s.move)}% → ${s.sig==='buy'?'Kaufsignal':'Verkaufssignal'}`);
-        if(s.sig==='buy'&&syms().includes(sym)&&!S.pos[sym]&&!S.day.locked&&Object.keys(S.pos).length<C.maxPos)await openPos(sym,price,`Volumen ${f(s.ratio,1)}x`);
+        if(s.sig==='buy'&&C.mode==='run'&&syms().includes(sym)&&!S.pos[sym]&&!S.day.locked&&Object.keys(S.pos).length<C.maxPos)await openPos(sym,price,`Volumen ${f(s.ratio,1)}x`);
         else if(s.sig==='sell'&&S.pos[sym])await closePos(sym,price,'Verkaufsdruck mit hohem Volumen');
       }
     }catch(e){errs.push(sym+': '+(e.message||e));MK[sym]={err:String(e.message||e)}}
@@ -149,7 +155,7 @@ async function tick(){
   if(errs.length)console.log('Fehler:',errs.join(' | '));
 }
 function save(){
-  S.updated=Date.now();S.last=LAST;S.mk=MK;S.cfg=C;S.equity=equity();S.alpaca=hasKeys;S.diag=DIAG;
+  S.updated=Date.now();S.last=LAST;S.mk=MK;S.cfg=C;S.equity=equity();S.alpaca=hasKeys;S.mode=C.mode;S.diag=DIAG;
   fs.mkdirSync(STATE_DIR,{recursive:true});fs.writeFileSync(FILE,JSON.stringify(S));
 }
 function push(){
@@ -170,7 +176,7 @@ console.log(`Start. Märkte: ${syms().join(', ')}. Alpaca-Demokonto: ${hasKeys?'
 while(!stop&&Date.now()-t0<RUN_MS){
   try{await tick()}catch(e){console.log('Tick-Fehler:',e.message)}
   save();
-  if(Date.now()-lastPush>=PUSH_MS){push();lastPush=Date.now()}
+  if(forcePush||Date.now()-lastPush>=PUSH_MS){push();lastPush=Date.now();forcePush=false}
   await sleep(POLL_MS);
 }
 save();push();console.log('Ende. Kontowert',f(equity()));
