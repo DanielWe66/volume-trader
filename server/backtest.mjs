@@ -33,9 +33,10 @@ async function stock(sym){
 }
 const median=a=>{const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
 function prep(sym,b){
-  let sess=0;
+  let sess=0,sum=0;const N=288;
   for(let i=0;i<b.length;i++){
     if(i===0||b[i].t-b[i-1].t>3600e3)sess=b[i].t;
+    sum+=b[i].c;if(i>=N){sum-=b[i-N].c;b[i].sma=sum/N}
     b[i].sinceOpen=(b[i].t-sess)/60e3;b[i].lastOfSess=i===b.length-1||b[i+1].t-b[i].t>3600e3;
     if(i>=51-1&&i>=50){const base=median(b.slice(i-50,i).map(x=>x.qv))||1e-9;b[i].ratio=b[i].qv/base;b[i].move=(b[i].c-b[i].o)/b[i].o*100}
   }
@@ -46,7 +47,8 @@ function run(data,o){
   const idx={};for(const s in data){idx[s]=new Map(data[s].map((b,i)=>[b.t,i]))}
   let cash=c.start,pos={},trades=[],peakEq=c.start,dd=0,dayKey='',dayEq=c.start,locked=false;
   const eqNow=()=>cash+Object.values(pos).reduce((a,p)=>a+p.qty*p.last,0);
-  const close=(s,price,why,t)=>{const p=pos[s];const net=p.qty*price*(1-c.fee/100);cash+=net;delete pos[s];trades.push({s,t0:p.time,t1:t,pnl:net-p.cost,why})};
+  const feeOf=s=>(c.noFee?0:isStock(s)&&c.feeStock!==undefined?c.feeStock:c.fee);
+  const close=(s,price,why,t)=>{const p=pos[s];const net=p.qty*price*(1-feeOf(s)/100);cash+=net;delete pos[s];trades.push({s,t0:p.time,t1:t,pnl:net-p.cost,why})};
   for(const T of times){
     const now=T+BAR,dk=new Date(now).toISOString().slice(0,10);
     if(dk!==dayKey){dayKey=dk;dayEq=eqNow();locked=false}
@@ -65,6 +67,7 @@ function run(data,o){
         if(x)close(s,x[1],x[0],now);
       }else if(b.ratio>=c.factor&&b.move>=c.minMove){
         if(isStock(s)&&(b.sinceOpen<(c.openSkipMin||0)||b.lastOfSess))continue;
+        if(c.trend&&!(b.sma&&b.c>b.sma))continue;
         buys.push({s,b});
       }
     }
@@ -75,7 +78,7 @@ function run(data,o){
       if(locked||Object.keys(pos).length>=c.maxPos)break;
       if(!isStock(s)){if(c.clusterMax&&nc>=c.clusterMax)continue;nc++}
       const amt=Math.min(eqNow()*c.posPct/100,cash);if(amt<10)continue;
-      cash-=amt;pos[s]={qty:amt*(1-c.fee/100)/b.c,entry:b.c,cost:amt,time:now,peak:b.c,last:b.c};
+      cash-=amt;pos[s]={qty:amt*(1-feeOf(s)/100)/b.c,entry:b.c,cost:amt,time:now,peak:b.c,last:b.c};
     }
     const e=eqNow();peakEq=Math.max(peakEq,e);dd=Math.max(dd,(peakEq-e)/peakEq*100);
   }
@@ -103,6 +106,12 @@ const V={
   'K E + Aktien vor Börsenschluss verkaufen':{openSkipMin:15,clusterMax:1,eodExit:true},
   'L E + Haltedauer 24h':{openSkipMin:15,clusterMax:1,maxHoldH:24},
   'M nur Krypto (D)':{clusterMax:1,stocksOff:true},
+  'N A ohne Gebühren (nur zum Vergleich)':{noFee:true},
+  'O E + Trendfilter':{openSkipMin:15,clusterMax:1,trend:true},
+  'P H + Trendfilter':{openSkipMin:15,clusterMax:1,minMove:0.8,trend:true},
+  'Q P + ohne Verkauf bei Verkaufsdruck':{openSkipMin:15,clusterMax:1,minMove:0.8,trend:true,noSellSig:true},
+  'R P + Aktien-Gebühr 0.02%':{openSkipMin:15,clusterMax:1,minMove:0.8,trend:true,feeStock:0.02},
+  'S H ohne Gebühren (nur zum Vergleich)':{openSkipMin:15,clusterMax:1,minMove:0.8,noFee:true},
 };
 const res={};
 for(const [k,o] of Object.entries(V)){
