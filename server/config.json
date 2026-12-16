@@ -3,7 +3,7 @@
   "stocks": "AAPL,MSFT,NVDA,TSLA,AMZN,META,SPY,QQQ,DIA,IWM",
   "interval": "5m",
   "factor": 3,
-  "minMove": 0.4,
+  "minMove": 0.8,
   "posPct": 10,
   "maxPos": 5,
   "stop": 1.5,
@@ -14,5 +14,8 @@
   "fee": 0.1,
   "mode": "run",
   "start": 10000,
-  "pollS": 30
+  "pollS": 30,
+  "trend": 1,
+  "clusterMax": 1,
+  "openSkipMin": 15
 }

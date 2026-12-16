@@ -130,8 +130,8 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=(n,d=2)=>Number(n).toLocaleString('de-CH',{minimumFractionDigits:d,maximumFractionDigits:d});
 const KEY='vt_state_v1';
-const DEF={symbols:'BTCUSDT,ETHUSDT,SOLUSDT,XRPUSDT,BNBUSDT,DOGEUSDT',stocks:'AAPL,MSFT,NVDA,TSLA,AMZN,META,SPY',interval:'5m',factor:3,minMove:0.4,posPct:10,maxPos:3,stop:1.5,take:3,trail:1.2,maxHoldH:6,dayLoss:3,fee:0.1,start:10000,pollS:30,broker:'sim'};
-const FIELDS=[['symbols','Krypto-Märkte (kommagetrennt)','text'],['stocks','Aktien (nur mit Alpaca)','text'],['interval','Kerzen-Intervall','sel'],['factor','Volumen-Faktor (x Median)'],['minMove','Mindest-Kursbewegung der Kerze %'],['posPct','Positionsgrösse % vom Konto'],['maxPos','Max. offene Positionen'],['stop','Stop-Loss %'],['take','Take-Profit %'],['trail','Trailing-Stop %'],['maxHoldH','Max. Haltedauer Stunden'],['dayLoss','Tages-Verlustlimit %'],['fee','Gebühr je Seite %'],['start','Startkapital (USD)']];
+const DEF={symbols:'BTCUSDT,ETHUSDT,SOLUSDT,XRPUSDT,BNBUSDT,DOGEUSDT',stocks:'AAPL,MSFT,NVDA,TSLA,AMZN,META,SPY',interval:'5m',factor:3,minMove:0.4,posPct:10,maxPos:3,stop:1.5,take:3,trail:1.2,maxHoldH:6,dayLoss:3,fee:0.1,start:10000,pollS:30,broker:'sim',trend:1,clusterMax:1,openSkipMin:15};
+const FIELDS=[['symbols','Krypto-Märkte (kommagetrennt)','text'],['stocks','Aktien (nur mit Alpaca)','text'],['interval','Kerzen-Intervall','sel'],['factor','Volumen-Faktor (x Median)'],['minMove','Mindest-Kursbewegung der Kerze %'],['posPct','Positionsgrösse % vom Konto'],['maxPos','Max. offene Positionen'],['stop','Stop-Loss %'],['take','Take-Profit %'],['trail','Trailing-Stop %'],['maxHoldH','Max. Haltedauer Stunden'],['dayLoss','Tages-Verlustlimit %'],['fee','Gebühr je Seite %'],['trend','Trendfilter: nur kaufen über Tagesschnitt (1 = an, 0 = aus, nur Server)'],['clusterMax','Krypto: max. Käufe pro Signalwelle (0 = unbegrenzt, nur Server)'],['openSkipMin','Aktien: Minuten ohne Kauf nach Börsenöffnung (nur Server)'],['start','Startkapital (USD)']];
 const HOSTS=['https://data-api.binance.vision','https://api.binance.com'];
 let S=load();
 function fresh(cfg){return {cfg,cash:cfg.start,pos:{},trades:[],log:[],eq:[[Date.now(),cfg.start]],day:{d:today(),eq:cfg.start,locked:false},seen:{}}}
@@ -306,6 +306,18 @@ function render(){
   drawChart();
 }
 const TK='vt_gh_v1';
+const SYNC=['symbols','stocks','interval','factor','minMove','posPct','maxPos','stop','take','trail','maxHoldH','dayLoss','fee','trend','clusterMax','openSkipMin'];
+// Beim Öffnen gelten die Regeln des Servers, damit ein Speichern nichts Älteres zurückschreibt
+async function pullCfg(){
+  try{
+    let c;
+    if(getTok()){const r=await fetch(`https://api.github.com/repos/${ghRepo()}/contents/server/config.json`,{headers:{Authorization:'Bearer '+getTok(),Accept:'application/vnd.github+json'},cache:'no-store'});if(!r.ok)throw 0;
+      c=JSON.parse(decodeURIComponent(escape(atob((await r.json()).content.replace(/\s/g,'')))))}
+    else{const r=await fetch(`https://raw.githubusercontent.com/${ghRepo()}/main/server/config.json?t=${Math.floor(Date.now()/60000)}`,{cache:'no-store'});if(!r.ok)throw 0;c=await r.json()}
+    let ch=false;for(const k of SYNC)if(c[k]!==undefined&&c[k]!==S.cfg[k]){S.cfg[k]=c[k];ch=true}
+    if(ch){save();renderCfg();render();$('cmsg').textContent='Regeln vom Server übernommen.'}
+  }catch(e){}
+}
 function getTok(){try{return localStorage.getItem(TK)||''}catch(e){return ''}}
 function ghRepo(){const m=location.hostname.match(/^(.+)\.github\.io$/);return (m?m[1]:'DanielWe66')+'/'+((m&&location.pathname.split('/')[1])||'volume-trader')}
 async function pushCfg(mode){
@@ -316,7 +328,7 @@ async function pushCfg(mode){
   const cur=await g.json(),c={};let old={};
   try{old=JSON.parse(decodeURIComponent(escape(atob(cur.content.replace(/\s/g,'')))))}catch(e){}
   if(mode){Object.assign(c,old);c.mode=mode}
-  else for(const k of ['symbols','stocks','interval','factor','minMove','posPct','maxPos','stop','take','trail','maxHoldH','dayLoss','fee'])c[k]=S.cfg[k];
+  else for(const k of SYNC)c[k]=S.cfg[k];
   if(!mode){c.mode=old.mode||'run';c.start=10000;c.pollS=30}
   const body=JSON.stringify(c,null,2)+'\n';
   const p=await fetch(url,{method:'PUT',headers:{...h,'Content-Type':'application/json'},body:JSON.stringify({message:mode?'Server-Modus: '+mode:'Regeln aus der App',content:btoa(unescape(encodeURIComponent(body))),sha:cur.sha})});
@@ -341,7 +353,7 @@ function renderCfg(){
     save();render();
     if(!getTok()){$('cmsg').textContent='Auf diesem Gerät gespeichert. Ohne GitHub-Token bleibt der Server unverändert.';return}
     $('cmsg').textContent='Übertrage an Server…';
-    pushCfg().then(()=>{$('cmsg').textContent='Gespeichert und an den Server übertragen. Gilt dort in etwa 5 Minuten. Startkapital wird nicht übertragen.'}).catch(e=>{$('cmsg').textContent='Auf dem Gerät gespeichert, Server-Übertragung fehlgeschlagen: '+(e.message||e)});
+    pushCfg().then(()=>{$('cmsg').textContent='Gespeichert und an den Server übertragen. Gilt dort in etwa einer Minute. Startkapital wird nicht übertragen.'}).catch(e=>{$('cmsg').textContent='Auf dem Gerät gespeichert, Server-Übertragung fehlgeschlagen: '+(e.message||e)});
   };
 }
 async function backtest(){
@@ -387,7 +399,7 @@ $('reset').onclick=()=>{if(!armed){armed=true;$('rmsg').textContent='Nochmals ti
   const run=!!timer;if(run)stop();S=fresh({...S.cfg});save();armed=false;$('rmsg').textContent='Zurückgesetzt.';render();if(run)start()};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadServer();if(timer)tick()}});
 window.VT={signalAt,exitCheck,median,get S(){return S}};
-renderCfg();render();
+renderCfg();render();pullCfg();
 }
 </script>
 </body>

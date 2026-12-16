@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 const DIR=path.dirname(fileURLToPath(import.meta.url));
 const C=JSON.parse(fs.readFileSync(path.join(DIR,'config.json'),'utf8'));
 // Regeln aus der App: nur bekannte Felder, Zahlen in festen Grenzen
-const LIM={factor:[1.2,50],minMove:[0,20],posPct:[1,25],maxPos:[1,10],stop:[0.2,20],take:[0.2,50],trail:[0.2,20],maxHoldH:[0.25,168],dayLoss:[0.5,20],fee:[0,2]};
+const LIM={factor:[1.2,50],minMove:[0,20],posPct:[1,25],maxPos:[1,10],stop:[0.2,20],take:[0.2,50],trail:[0.2,20],maxHoldH:[0.25,168],dayLoss:[0.5,20],fee:[0,2],trend:[0,1],clusterMax:[0,10],openSkipMin:[0,120]};
 function sanitize(n){
   const o={};
   for(const [k,[lo,hi]] of Object.entries(LIM)){const v=+n[k];if(Number.isFinite(v))o[k]=Math.min(hi,Math.max(lo,v))}
@@ -18,7 +18,7 @@ function sanitize(n){
   o.mode=['run','pause','stop'].includes(n.mode)?n.mode:'run';
   return o;
 }
-Object.assign(C,sanitize(C));
+Object.assign(C,{trend:1,clusterMax:1,openSkipMin:15},sanitize(C));
 let cfgAt=0,forcePush=false;
 async function reloadCfg(){
   if(!process.env.GITHUB_REPOSITORY||Date.now()-cfgAt<55e3)return;
@@ -88,6 +88,15 @@ function signalAt(k,i){
   else if(ratio>=C.factor&&move<=-C.minMove)sig='sell';
   return {ratio,move,sig,t:k[i].t};
 }
+// Kaufsperren: Trendfilter (Kurs über Schnitt der letzten 288 Kerzen) und Aktien kurz nach Börsenöffnung
+function blocked(sym,k,i){
+  if(isStock(sym)&&C.openSkipMin>0){let j=i;while(j>0&&k[j].t-k[j-1].t<=3600e3)j--;
+    if((k[i].t-k[j].t)/60e3<C.openSkipMin)return `erste ${C.openSkipMin} Min nach Börsenöffnung`}
+  if(C.trend){const N=288;if(i+1<N)return 'Trendfilter: zu wenig Daten';
+    let sum=0;for(let j=i-N+1;j<=i;j++)sum+=k[j].c;
+    if(!(k[i].c>sum/N))return 'Trendfilter: Kurs unter Durchschnitt'}
+  return null;
+}
 function exitCheck(p,pos,now){
   pos.peak=Math.max(pos.peak,p);
   if(p<=pos.entry*(1-C.stop/100))return 'Stop-Loss';
@@ -128,9 +137,10 @@ async function tick(){
   const now=Date.now();let errs=[];
   if(S.day.d!==today()){S.day={d:today(),eq:equity(),locked:false};log('Neuer Handelstag, Verlustlimit zurückgesetzt')}
   await reloadCfg();
+  const buys=[];
   for(const sym of new Set([...syms(),...Object.keys(S.pos)])){
     try{
-      const k=await bars(sym,60);
+      const k=await bars(sym,300);
       const price=k[k.length-1].c;LAST[sym]=price;
       const s=signalAt(k,k.length-2);MK[sym]={price,...(s||{})};
       if(isStock(sym)&&now-k[k.length-2].ct>15*60e3){MK[sym].closed=true;continue}
@@ -139,10 +149,19 @@ async function tick(){
       if(s&&s.sig&&S.seen[sym]!==s.t){
         S.seen[sym]=s.t;
         log(`${sym}: Volumen ${f(s.ratio,1)}x, Kerze ${s.move>=0?'+':''}${f(s.move)}% → ${s.sig==='buy'?'Kaufsignal':'Verkaufssignal'}`);
-        if(s.sig==='buy'&&C.mode==='run'&&syms().includes(sym)&&!S.pos[sym]&&!S.day.locked&&Object.keys(S.pos).length<C.maxPos)await openPos(sym,price,`Volumen ${f(s.ratio,1)}x`);
+        if(s.sig==='buy'&&C.mode==='run'&&syms().includes(sym)&&!S.pos[sym]&&!S.day.locked){
+          const why=blocked(sym,k,k.length-2);
+          if(why)log(`${sym}: kein Kauf (${why})`);else buys.push({sym,price,ratio:s.ratio});
+        }
         else if(s.sig==='sell'&&S.pos[sym])await closePos(sym,price,'Verkaufsdruck mit hohem Volumen');
       }
     }catch(e){errs.push(sym+': '+(e.message||e));MK[sym]={err:String(e.message||e)}}
+  }
+  buys.sort((a,b)=>b.ratio-a.ratio);let nc=0;
+  for(const b of buys){
+    if(Object.keys(S.pos).length>=C.maxPos){log(`${b.sym}: kein Kauf (alle Plätze belegt)`);continue}
+    if(!isStock(b.sym)){if(C.clusterMax&&nc>=C.clusterMax){log(`${b.sym}: kein Kauf (schon ${C.clusterMax} Krypto-Kauf in dieser Signalwelle)`);continue}nc++}
+    await openPos(b.sym,b.price,`Volumen ${f(b.ratio,1)}x`);
   }
   if(!S.day.locked&&equity()<S.day.eq*(1-C.dayLoss/100)){
     S.day.locked=true;for(const s of Object.keys(S.pos))await closePos(s,LAST[s],'Tages-Verlustlimit');
