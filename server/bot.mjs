@@ -54,7 +54,10 @@ const today=()=>new Date().toISOString().slice(0,10);
 const f=(n,d=2)=>Number(n).toFixed(d);
 
 function fresh(){return {cash:C.start,pos:{},trades:[],log:[],eq:[[Date.now(),C.start]],day:{d:today(),eq:C.start,locked:false},seen:{}}}
-let S;try{S=JSON.parse(fs.readFileSync(FILE,'utf8'));if(typeof S.cash!=='number')throw 0}catch(e){S=fresh()}
+// Neues Konto nur ohne vorhandene Datei. Ein unlesbarer Stand bricht ab, statt das Konto zu überschreiben
+let S;
+if(fs.existsSync(FILE)){S=JSON.parse(fs.readFileSync(FILE,'utf8'));if(typeof S.cash!=='number')throw new Error('Kontostand unlesbar: '+FILE)}
+else S=fresh();
 let LAST=S.last||{},MK={};
 function log(m,c=''){console.log(new Date().toISOString(),m);S.log.unshift({t:Date.now(),m,c});S.log=S.log.slice(0,300)}
 

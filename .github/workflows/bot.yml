@@ -24,9 +24,21 @@ jobs:
         run: |
           git config --global user.name "volume-trader-bot"
           git config --global user.email "bot@users.noreply.github.com"
-          if ! git clone -q --depth 1 --branch bot-state "$URL" state; then
-            mkdir state && cd state && git init -q -b bot-state && git remote add origin "$URL"
-          fi
+          # Neu beginnen nur, wenn der Branch nachweislich fehlt (ls-remote: Code 2). Bei jedem anderen Fehler abbrechen,
+          # sonst überschreibt ein leerer Stand das Konto. Der letzte Schritt stösst dann einen neuen Lauf an.
+          for i in 1 2 3; do
+            rm -rf state
+            rc=0; timeout 15 git ls-remote --exit-code --heads "$URL" refs/heads/bot-state > /dev/null || rc=$?
+            if [ "$rc" = 2 ]; then
+              mkdir state && cd state && git init -q -b bot-state && git remote add origin "$URL"
+              exit 0
+            fi
+            if [ "$rc" = 0 ] && timeout 30 git clone -q --depth 1 --branch bot-state "$URL" state && [ -s state/state.json ]; then exit 0; fi
+            echo "Stand laden: Versuch $i fehlgeschlagen"
+            sleep 5
+          done
+          echo "::error::Kontostand nicht ladbar, Lauf abgebrochen, Stand bleibt unverändert"
+          exit 1
       - name: Bot laufen lassen
         env:
           ALPACA_KEY_ID: ${{ secrets.ALPACA_KEY_ID }}
