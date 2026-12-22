@@ -88,10 +88,15 @@ function signalAt(k,i){
   else if(ratio>=C.factor&&move<=-C.minMove)sig='sell';
   return {ratio,move,sig,t:k[i].t};
 }
+// Börsenzeit New York 09:30 bis 16:00, inkl. Sommerzeit. Nicht aus Kerzenlücken ableiten: Alpaca liefert auch vorbörsliche Kerzen
+const NY_OPEN=9*60+30,NY_CLOSE=16*60;
+const nyFmt=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hourCycle:'h23',hour:'2-digit',minute:'2-digit'});
+function nyMinute(t){const p=Object.fromEntries(nyFmt.formatToParts(t).map(x=>[x.type,+x.value]));return p.hour*60+p.minute}
 // Kaufsperren: Trendfilter (Kurs über Schnitt der letzten 288 Kerzen) und Aktien kurz nach Börsenöffnung
 function blocked(sym,k,i){
-  if(isStock(sym)&&C.openSkipMin>0){let j=i;while(j>0&&k[j].t-k[j-1].t<=3600e3)j--;
-    if((k[i].t-k[j].t)/60e3<C.openSkipMin)return `erste ${C.openSkipMin} Min nach Börsenöffnung`}
+  if(isStock(sym)&&C.openSkipMin>0){const m=nyMinute(k[i].t)-NY_OPEN;
+    if(m<0||m+(MIN[C.interval]||5)>=NY_CLOSE-NY_OPEN)return 'ausserhalb der Börsenzeit';
+    if(m<C.openSkipMin)return `erste ${C.openSkipMin} Min nach Börsenöffnung`}
   if(C.trend){const N=288;if(i+1<N)return 'Trendfilter: zu wenig Daten';
     let sum=0;for(let j=i-N+1;j<=i;j++)sum+=k[j].c;
     if(!(k[i].c>sum/N))return 'Trendfilter: Kurs unter Durchschnitt'}
