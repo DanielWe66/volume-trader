@@ -28,22 +28,26 @@ async function stock(sym){
   const start=new Date(Date.now()-DAYS*86400e3).toISOString();let out=[],tok='';
   do{const j=await get(`https://data.alpaca.markets/v2/stocks/${sym}/bars?timeframe=5Min&start=${start}&limit=10000&feed=iex&adjustment=raw${tok?'&page_token='+tok:''}`,{headers:AH});
     for(const x of j.bars||[])out.push({t:Date.parse(x.t),o:x.o,h:x.h,l:x.l,c:x.c,qv:x.v*(x.vw||x.c)});tok=j.next_page_token||''}while(tok);
-  // nur reguläre Handelszeit (Vor-/Nachbörse hat kaum Volumen): Kerzen mit Abstand >1h markieren Sitzungsbeginn
   return out;
 }
 const median=a=>{const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
+// Börsenzeit New York 09:30 bis 16:00, inkl. Sommerzeit. Nicht aus Kerzenlücken ableiten: Alpaca liefert auch vorbörsliche Kerzen
+const NY_OPEN=9*60+30,NY_LEN=390;
+const nyFmt=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hourCycle:'h23',hour:'2-digit',minute:'2-digit'});
+function sinceOpen(t){const p=Object.fromEntries(nyFmt.formatToParts(t).map(x=>[x.type,+x.value]));return p.hour*60+p.minute-NY_OPEN}
 function prep(sym,b){
-  let sess=0,sum=0;const N=288;
+  const st=isStock(sym),reg=x=>x.sinceOpen>=0&&x.sinceOpen<NY_LEN;
+  if(st)for(const x of b)x.sinceOpen=sinceOpen(x.t);
+  let sum=0;const N=288;
   for(let i=0;i<b.length;i++){
-    if(i===0||b[i].t-b[i-1].t>3600e3)sess=b[i].t;
     sum+=b[i].c;if(i>=N){sum-=b[i-N].c;b[i].sma=sum/N}
-    b[i].sinceOpen=(b[i].t-sess)/60e3;b[i].lastOfSess=i===b.length-1||b[i+1].t-b[i].t>3600e3;
+    if(st){b[i].closed=!reg(b[i]);b[i].lastOfSess=reg(b[i])&&(i===b.length-1||!reg(b[i+1])||b[i+1].t-b[i].t>3600e3)}
     if(i>=51-1&&i>=50){const base=median(b.slice(i-50,i).map(x=>x.qv))||1e-9;b[i].ratio=b[i].qv/base;b[i].move=(b[i].c-b[i].o)/b[i].o*100}
   }
   return b;
 }
 function run(data,o){
-  const c={...BASE,...o};const times=[...new Set(Object.values(data).flatMap(b=>b.map(x=>x.t)))].sort((a,b)=>a-b);
+  const c={...BASE,...ALT,...o};const times=[...new Set(Object.values(data).flatMap(b=>b.map(x=>x.t)))].sort((a,b)=>a-b);
   const idx={};for(const s in data){idx[s]=new Map(data[s].map((b,i)=>[b.t,i]))}
   let cash=c.start,pos={},trades=[],peakEq=c.start,dd=0,dayKey='',dayEq=c.start,locked=false;
   const eqNow=()=>cash+Object.values(pos).reduce((a,p)=>a+p.qty*p.last,0);
@@ -66,7 +70,7 @@ function run(data,o){
         p.peak=Math.max(p.peak,b.h);
         if(x)close(s,x[1],x[0],now);
       }else if(b.ratio>=c.factor&&b.move>=c.minMove){
-        if(isStock(s)&&(b.sinceOpen<(c.openSkipMin||0)||b.lastOfSess))continue;
+        if(isStock(s)&&(b.lastOfSess||c.openSkipMin>0&&(b.closed||b.sinceOpen<c.openSkipMin)))continue;
         if(c.trend&&!(b.sma&&b.c>b.sma))continue;
         buys.push({s,b});
       }
@@ -92,8 +96,11 @@ const data={},info={};
 for(const s of [...list(BASE.symbols),...(KEY?list(BASE.stocks):[])]){
   try{const b=prep(s,isStock(s)?await stock(s):await crypto(s));data[s]=b;info[s]=b.length;console.log(s,b.length)}catch(e){info[s]='Fehler '+e.message;console.log(s,e.message)}
 }
+// Vergleichsbasis A bis S: Regeln vor dem 16.12.2026. Sonst enthielte jede Variante schon die neuen Regeln aus config.json
+const ALT={minMove:0.4,trend:0,clusterMax:0,openSkipMin:0};
 const V={
-  'A Aktuelle Regeln':{},
+  'Server-Regeln (config.json)':Object.fromEntries(Object.keys(ALT).map(k=>[k,BASE[k]??ALT[k]])),
+  'A Alte Regeln (bis 16.12.2026)':{},
   'B Aktien: erste 15 Min kein Kauf':{openSkipMin:15},
   'C Aktien: erste 30 Min kein Kauf':{openSkipMin:30},
   'D Krypto: max 1 Kauf pro Signalwelle':{clusterMax:1},
